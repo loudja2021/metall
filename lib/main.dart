@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:sensors_plus/sensors_plus.dart';
-import 'package:vibration/vibration.dart';
 
 void main() {
   runApp(const MetalDetectorApp());
@@ -14,12 +14,9 @@ class MetalDetectorApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'كشف المعادن',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.amber,
-        brightness: Brightness.dark,
-      ),
+      title: 'كشف المعادن',
+      theme: ThemeData.dark(useMaterial3: true),
       home: const DetectorScreen(),
     );
   }
@@ -33,197 +30,159 @@ class DetectorScreen extends StatefulWidget {
 }
 
 class _DetectorScreenState extends State<DetectorScreen> {
-  double _currentStrength = 0.0;
+  StreamSubscription<MagnetometerEvent>? _sub;
+  Timer? _alertTimer;
+
+  double _x = 0.0;
+  double _y = 0.0;
+  double _z = 0.0;
+  double _field = 0.0;
+  int _count = 0;
+  String _error = '';
+
   double _baseline = 0.0;
-  double _threshold = 20.0;
-  final List<double> _history = List.filled(60, 0.0);
-  StreamSubscription<MagnetometerEvent>? _streamSubscription;
-  DateTime _lastVibration = DateTime.now();
+  double _threshold = 10.0;
 
   @override
   void initState() {
     super.initState();
-    _initSensor();
+    _startListening();
   }
 
-  void _initSensor() {
-    _streamSubscription = magnetometerEventStream().listen((event) {
-      final double rawStrength = sqrt(
-        event.x * event.x + event.y * event.y + event.z * event.z,
-      );
-      final double adjusted = (rawStrength - _baseline).abs();
-
+  void _startListening() {
+    _sub = magnetometerEventStream(samplingPeriod: SensorInterval.normalInterval).listen((event) {
+      if (!mounted) return;
       setState(() {
-        _currentStrength = adjusted;
-        _history.removeAt(0);
-        _history.add(_currentStrength);
+        _x = event.x;
+        _y = event.y;
+        _z = event.z;
+        _field = sqrt(event.x * event.x + event.y * event.y + event.z * event.z);
+        _count++;
       });
-
-      if (_currentStrength > _threshold) {
-        final now = DateTime.now();
-        if (now.difference(_lastVibration).inMilliseconds > 500) {
-          _lastVibration = now;
-          Vibration.hasVibrator().then((hasVibrator) {
-            if (hasVibrator == true) {
-              Vibration.vibrate(duration: 100);
-            }
-          });
-        }
-      }
+      _checkAlert();
+    }, onError: (e) {
+      if (!mounted) return;
+      setState(() { _error = e.toString(); });
     });
   }
 
-  void _calibrate() {
-    setState(() {
-      _baseline = sqrt(
-        _history.isNotEmpty ? _history.last + _baseline : 0.0,
-      );
-      // ضبط بسيط للصفر المؤقت
-      _baseline = _currentStrength + _baseline;
-    });
+  void _checkAlert() {
+    double deviation = (_field - _baseline).abs();
+    if (deviation > _threshold) {
+      if (_alertTimer == null || !_alertTimer!.isActive) {
+        _alertTimer = Timer.periodic(const Duration(milliseconds: 400), (timer) {
+          SystemSound.play(SystemSoundType.alert);
+        });
+      }
+    } else {
+      _alertTimer?.cancel();
+      _alertTimer = null;
+    }
   }
 
   @override
   void dispose() {
-    _streamSubscription?.cancel();
+    _alertTimer?.cancel();
+    _sub?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('كشف المعادن'),
-          centerTitle: true,
-        ),
-        body: Padding(
+    double deviation = (_field - _baseline).abs();
+    bool isMetalDetected = deviation > _threshold;
+    double progress = (deviation / 100.0).clamp(0.0, 1.0);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('كشف المعادن'),
+        centerTitle: true,
+      ),
+      body: Directionality(
+        textDirection: TextDirection.rtl,
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(16.0),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // الشدة الحالية
-              Column(
+              if (_error.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16.0),
+                  child: Text(
+                    _error,
+                    style: const TextStyle(color: Colors.red, fontSize: 16),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              Card(
+                elevation: 4,
+                child: Padding(
+                  padding: const EdgeInsets.all(24.0),
+                  child: Column(
+                    children: [
+                      const Text('قوة المجال المغناطيسي', style: TextStyle(fontSize: 18)),
+                      const SizedBox(height: 10),
+                      Text(
+                        '${_field.toStringAsFixed(2)} µT',
+                        style: const TextStyle(fontSize: 48, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  const Text(
-                    'شدة المجال المغناطيسي',
-                    style: TextStyle(fontSize: 18, color: Colors.grey),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${_currentStrength.toStringAsFixed(1)} ميكروتسلا',
-                    style: const TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.amber,
-                    ),
-                  ),
+                  Text('X: ${_x.toStringAsFixed(1)}', style: const TextStyle(fontSize: 16)),
+                  Text('Y: ${_y.toStringAsFixed(1)}', style: const TextStyle(fontSize: 16)),
+                  Text('Z: ${_z.toStringAsFixed(1)}', style: const TextStyle(fontSize: 16)),
                 ],
               ),
-
-              // شريط الشدة
-              LinearProgressIndicator(
-                value: (_currentStrength / 100.0).clamp(0.0, 1.0),
-                minHeight: 12,
-                backgroundColor: Colors.grey[800],
-                valueColor: const AlwaysStoppedAnimation<Color>(Colors.amber),
-              ),
-
-              // الرسم البياني المبسط
-              Container(
-                height: 120,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.black26,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.grey[800]!),
-                ),
-                child: CustomPaint(
-                  size: const Size(double.infinity, 100),
-                  painter: ChartPainter(_history),
-                ),
-              ),
-
-              // التحكم بالعتبة
-              Column(
-                children: [
-                  Text(
-                    'العتبة: ${_threshold.toStringAsFixed(1)}',
-                    style: const TextStyle(fontSize: 16),
-                  ),
-                  Slider(
-                    value: _threshold,
-                    min: 5.0,
-                    max: 60.0,
-                    divisions: 55,
-                    label: _threshold.toStringAsFixed(1),
-                    onChanged: (value) {
-                      setState(() {
-                        _threshold = value;
-                      });
-                    },
-                  ),
-                ],
-              ),
-
-              // زر المعايرة
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  onPressed: () {
-                    _calibrate();
-                  },
-                  child: const Text(
-                    'معايرة',
-                    style: TextStyle(fontSize: 18),
+              const SizedBox(height: 20),
+              Text('عدد القراءات: $_count', style: const TextStyle(fontSize: 16), textAlign: TextAlign.center),
+              const SizedBox(height: 20),
+              Text('الانحراف: ${deviation.toStringAsFixed(2)}', style: const TextStyle(fontSize: 18), textAlign: TextAlign.center),
+              const SizedBox(height: 10),
+              LinearProgressIndicator(value: progress),
+              const SizedBox(height: 20),
+              Center(
+                child: Text(
+                  isMetalDetected ? 'تم رصد معدن' : 'لا يوجد معدن قريب',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: isMetalDetected ? Colors.red : Colors.green,
                   ),
                 ),
+              ),
+              const SizedBox(height: 30),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() {
+                    _baseline = _field;
+                  });
+                },
+                child: const Text('معايرة'),
+              ),
+              const SizedBox(height: 20),
+              const Text('العتبة', style: TextStyle(fontSize: 16)),
+              Slider(
+                value: _threshold,
+                min: 3.0,
+                max: 60.0,
+                divisions: 57,
+                label: _threshold.toStringAsFixed(1),
+                onChanged: (value) {
+                  setState(() {
+                    _threshold = value;
+                  });
+                },
               ),
             ],
           ),
         ),
       ),
     );
-  }
-}
-
-class ChartPainter extends CustomPainter {
-  final List<double> data;
-
-  ChartPainter(this.data);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.amber
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-
-    final path = Path();
-    if (data.isEmpty) return;
-
-    final double widthStep = size.width / (data.length - 1);
-    final double maxHeight = 60.0;
-
-    for (int i = 0; i < data.length; i++) {
-      final double x = i * widthStep;
-      final double normalizedY = (data[i] / maxHeight).clamp(0.0, 1.0);
-      final double y = size.height - (normalizedY * size.height);
-
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return true;
   }
 }
