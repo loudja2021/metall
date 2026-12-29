@@ -9,7 +9,7 @@ void main() {
 }
 
 class MetalDetectorApp extends StatelessWidget {
-  const MetalDetectorApp({super.key});
+  const MetalDetectorApp({Key? key}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -17,19 +17,19 @@ class MetalDetectorApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'كشف المعادن',
       theme: ThemeData.dark(useMaterial3: true),
-      home: const DetectorScreen(),
+      home: const MetalDetectorScreen(),
     );
   }
 }
 
-class DetectorScreen extends StatefulWidget {
-  const DetectorScreen({super.key});
+class MetalDetectorScreen extends StatefulWidget {
+  const MetalDetectorScreen({Key? key}) : super(key: key);
 
   @override
-  State<DetectorScreen> createState() => _DetectorScreenState();
+  State<MetalDetectorScreen> createState() => _MetalDetectorScreenState();
 }
 
-class _DetectorScreenState extends State<DetectorScreen> {
+class _MetalDetectorScreenState extends State<MetalDetectorScreen> {
   StreamSubscription<MagnetometerEvent>? _sub;
   Timer? _alertTimer;
 
@@ -37,10 +37,9 @@ class _DetectorScreenState extends State<DetectorScreen> {
   double _y = 0.0;
   double _z = 0.0;
   double _field = 0.0;
+  double _baseline = 0.0;
   int _count = 0;
   String _error = '';
-
-  double _baseline = 0.0;
   double _threshold = 10.0;
 
   @override
@@ -90,7 +89,6 @@ class _DetectorScreenState extends State<DetectorScreen> {
   @override
   Widget build(BuildContext context) {
     double deviation = (_field - _baseline).abs();
-    bool isMetalDetected = deviation > _threshold;
     double progress = (deviation / 100.0).clamp(0.0, 1.0);
 
     return Scaffold(
@@ -111,20 +109,24 @@ class _DetectorScreenState extends State<DetectorScreen> {
                   child: Text(
                     _error,
                     style: const TextStyle(color: Colors.red, fontSize: 16),
-                    textAlign: TextAlign.center,
                   ),
                 ),
               Card(
-                elevation: 4,
                 child: Padding(
-                  padding: const EdgeInsets.all(24.0),
+                  padding: const EdgeInsets.all(20.0),
                   child: Column(
                     children: [
-                      const Text('قوة المجال المغناطيسي', style: TextStyle(fontSize: 18)),
+                      const Text(
+                        'شدة الحقل المغناطيسي',
+                        style: TextStyle(fontSize: 18),
+                      ),
                       const SizedBox(height: 10),
                       Text(
                         '${_field.toStringAsFixed(2)} µT',
-                        style: const TextStyle(fontSize: 48, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 40,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ],
                   ),
@@ -134,29 +136,46 @@ class _DetectorScreenState extends State<DetectorScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  Text('X: ${_x.toStringAsFixed(1)}', style: const TextStyle(fontSize: 16)),
-                  Text('Y: ${_y.toStringAsFixed(1)}', style: const TextStyle(fontSize: 16)),
-                  Text('Z: ${_z.toStringAsFixed(1)}', style: const TextStyle(fontSize: 16)),
+                  Text('X: ${_x.toStringAsFixed(2)}'),
+                  Text('Y: ${_y.toStringAsFixed(2)}'),
+                  Text('Z: ${_z.toStringAsFixed(2)}'),
                 ],
               ),
               const SizedBox(height: 20),
-              Text('عدد القراءات: $_count', style: const TextStyle(fontSize: 16), textAlign: TextAlign.center),
+              Text(
+                'عدد القراءات: $_count',
+                style: const TextStyle(fontSize: 16),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 20),
-              Text('الانحراف: ${deviation.toStringAsFixed(2)}', style: const TextStyle(fontSize: 18), textAlign: TextAlign.center),
+              Text(
+                'الانحراف: ${deviation.toStringAsFixed(2)}',
+                style: const TextStyle(fontSize: 16),
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 10),
               LinearProgressIndicator(value: progress),
               const SizedBox(height: 20),
               Center(
-                child: Text(
-                  isMetalDetected ? 'تم رصد معدن' : 'لا يوجد معدن قريب',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: isMetalDetected ? Colors.red : Colors.green,
-                  ),
-                ),
+                child: deviation > _threshold
+                    ? const Text(
+                        'تم رصد معدن',
+                        style: TextStyle(
+                          color: Colors.red,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      )
+                    : const Text(
+                        'لا يوجد معدن قريب',
+                        style: TextStyle(
+                          color: Colors.green,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
               ),
-              const SizedBox(height: 30),
+              const SizedBox(height: 20),
               ElevatedButton(
                 onPressed: () {
                   setState(() {
